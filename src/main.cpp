@@ -14,7 +14,7 @@ int main() {
     else if(input=="exit 1") return 1;
     else if(input.rfind("echo",0)==0){
       std::string msg= input.substr(5);
-      std::cout<<msg;
+      std::cout<<msg<<std::endl;
     }
     else{
       std::cout<<input<<": command not found" <<std::endl;
