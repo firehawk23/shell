@@ -13,7 +13,7 @@ int main() {
     if(input=="exit 0") return 0;
     else if(input=="exit 1") return 1;
     else if(input.rfind("echo",0)==0){
-      std::string msg= input.substr(0,5);
+      std::string msg= input.substr(5);
       std::cout<<msg;
     }
     else{
