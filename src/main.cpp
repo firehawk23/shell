@@ -26,7 +26,7 @@ int main() {
         std::cout<<cmd<<" is a shell builtin"<<std::endl;
       }
       else{
-        std::cout<<name<<": not found"<<std::endl;
+        std::cout<<cmd<<": not found"<<std::endl;
       }
     }
     else{
