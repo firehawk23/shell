@@ -7,164 +7,147 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <algorithm>
+#include <unordered_set>
 
-#ifdef _WIN32
-    #define X_PERM _S_IEXEC
-#else
-    #define X_PERM (S_IXUSR | S_IXGRP | S_IXOTH)
-#endif
-
-// Check if command is a builtin
 bool is_builtin(const std::string& cmd) {
-  static const std::vector<std::string> builtins = {"echo", "exit", "type"};
-  return std::find(builtins.begin(), builtins.end(), cmd) != builtins.end();
+    static const std::unordered_set<std::string> builtins =
+        {"echo", "exit", "type"};
+    return builtins.count(cmd);
 }
 
-// Check if a file exists and is executable
 bool is_executable_file(const std::string& path) {
-  struct stat st{};
-  return (stat(path.c_str(), &st) == 0) && 
-         (st.st_mode & S_IFREG) && 
-         (st.st_mode & X_PERM);
+    struct stat st{};
+    return (stat(path.c_str(), &st) == 0) &&
+           S_ISREG(st.st_mode) &&
+           (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH));
 }
 
-// Split PATH environment variable
-std::vector<std::string> split_path(const std::string& s, char delimiter) {
-  std::vector<std::string> out;
-  std::stringstream ss(s);
-  std::string item;
-  while (std::getline(ss, item, delimiter)) {
-    if (!item.empty()) out.push_back(item);
-  }
-  return out;
+const std::vector<std::string>& get_path_dirs() {
+    static std::vector<std::string> dirs;
+    static bool initialized = false;
+
+    if (!initialized) {
+        initialized = true;
+        const char* path_env = std::getenv("PATH");
+        if (!path_env) return dirs;
+
+        std::string s(path_env);
+        dirs.reserve(16);
+
+        std::string curr;
+        for (char c : s) {
+            if (c == ':') {
+                if (!curr.empty()) dirs.push_back(std::move(curr));
+                curr.clear();
+            } else {
+                curr += c;
+            }
+        }
+        if (!curr.empty()) dirs.push_back(std::move(curr));
+    }
+    return dirs;
 }
 
-// Parse command line into tokens
-std::vector<std::string> parse_command(const std::string& input) {
-  std::vector<std::string> tokens;
-  std::istringstream iss(input);
-  std::string token;
-  while (iss >> token) {
-    tokens.push_back(token);
-  }
-  return tokens;
-}
-
-// Find executable in PATH
 std::string find_in_path(const std::string& cmd) {
-  const char* path_env = std::getenv("PATH");
-  if (!path_env) return "";
-  
-  for (const auto& dir : split_path(path_env, ':')) {
-    std::string full_path = dir + "/" + cmd;
-    if (is_executable_file(full_path)) {
-      return full_path;
+    if (cmd.find('/') != std::string::npos) {
+        return is_executable_file(cmd) ? cmd : "";
     }
-  }
-  return "";
+
+    for (const auto& dir : get_path_dirs()) {
+        std::string full = dir + "/" + cmd;
+        if (is_executable_file(full)) {
+            return full;
+        }
+    }
+    return "";
 }
 
-// Handle 'type' command
+std::vector<std::string> parse_command(const std::string& input) {
+    std::vector<std::string> tokens;
+    tokens.reserve(8);
+
+    std::istringstream iss(input);
+    std::string token;
+    while (iss >> token) tokens.push_back(std::move(token));
+
+    return tokens;
+}
+
 void handle_type(const std::string& name) {
-  if (is_builtin(name)) {
-    std::cout << name << " is a shell builtin" << std::endl;
-    return;
-  }
-  
-  std::string path = find_in_path(name);
-  if (!path.empty()) {
-    std::cout << name << " is " << path << std::endl;
-  } else {
-    std::cout << name << ": not found" << std::endl;
-  }
-}
-
-// Handle 'echo' command
-void handle_echo(const std::vector<std::string>& args) {
-  for (size_t i = 1; i < args.size(); ++i) {
-    if (i > 1) std::cout << " ";
-    std::cout << args[i];
-  }
-  std::cout << std::endl;
-}
-
-// Execute external program
-bool execute_external(const std::vector<std::string>& args) {
-  std::string exec_path = find_in_path(args[0]);
-  
-  if (exec_path.empty()) {
-    return false; // Command not found
-  }
-  
-  pid_t pid = fork();
-  
-  if (pid < 0) {
-    std::cerr << "Fork failed" << std::endl;
-    return true;
-  }
-  
-  if (pid == 0) {
-    // Child process
-    std::vector<char*> argv;
-    for (const auto& arg : args) {
-      argv.push_back(const_cast<char*>(arg.c_str()));
+    if (is_builtin(name)) {
+        std::cout << name << " is a shell builtin\n";
+        return;
     }
-    argv.push_back(nullptr); // NULL-terminated array
-    
-    execv(exec_path.c_str(), argv.data());
-    
-    // If execv returns, it failed
-    std::cerr << "Failed to execute " << args[0] << std::endl;
-    exit(EXIT_FAILURE);
-  } else {
-    // Parent process - wait for child to complete
-    int status;
-    waitpid(pid, &status, 0);
-  }
-  
-  return true;
+    std::string path = find_in_path(name);
+    if (!path.empty())
+        std::cout << name << " is " << path << "\n";
+    else
+        std::cout << name << ": not found\n";
+}
+
+void handle_echo(const std::vector<std::string>& args) {
+    for (size_t i = 1; i < args.size(); ++i) {
+        if (i > 1) std::cout << " ";
+        std::cout << args[i];
+    }
+    std::cout << "\n";
+}
+
+bool execute_external(const std::vector<std::string>& args) {
+    std::string exec_path = find_in_path(args[0]);
+    if (exec_path.empty()) return false;
+
+    pid_t pid = fork();
+
+    if (pid < 0) {
+        std::cerr << "fork failed\n";
+        return true;
+    }
+
+    if (pid == 0) {
+        std::vector<char*> argv(args.size() + 1);
+        for (size_t i = 0; i < args.size(); ++i)
+            argv[i] = const_cast<char*>(args[i].c_str());
+        argv.back() = nullptr;
+
+        execv(exec_path.c_str(), argv.data());
+        perror("execv");
+        exit(127);
+    }
+
+    waitpid(pid, nullptr, 0);
+    return true;
 }
 
 int main() {
-  // Flush after every std::cout / std::cerr
-  std::cout << std::unitbuf;
-  std::cerr << std::unitbuf;
-  
-  while (true) {
-    std::cout << "$ ";
+    std::cout << std::unitbuf;
+    std::cerr << std::unitbuf;
+
     std::string input;
-    std::getline(std::cin, input);
-    
-    if (input.empty()) continue;
-    
-    std::vector<std::string> args = parse_command(input);
-    if (args.empty()) continue;
-    
-    const std::string& cmd = args[0];
-    
-    // Handle builtin commands
-    if (cmd == "exit") {
-      int exit_code = 0;
-      if (args.size() > 1) {
-        exit_code = std::atoi(args[1].c_str());
-      }
-      return exit_code;
-    } 
-    else if (cmd == "echo") {
-      handle_echo(args);
-    } 
-    else if (cmd == "type") {
-      if (args.size() > 1) {
-        handle_type(args[1]);
-      }
-    } 
-    else {
-      // Try to execute as external program
-      if (!execute_external(args)) {
-        std::cout << cmd << ": command not found" << std::endl;
-      }
+
+    while (true) {
+        std::cout << "$ ";
+        if (!std::getline(std::cin, input)) break;
+
+        auto args = parse_command(input);
+        if (args.empty()) continue;
+
+        const std::string& cmd = args[0];
+
+        if (cmd == "exit") {
+            return args.size() > 1 ? std::atoi(args[1].c_str()) : 0;
+        }
+        else if (cmd == "echo") {
+            handle_echo(args);
+        }
+        else if (cmd == "type") {
+            if (args.size() > 1) handle_type(args[1]);
+        }
+        else {
+            if (!execute_external(args))
+                std::cout << cmd << ": command not found\n";
+        }
     }
-  }
-  
-  return 0;
+
+    return 0;
 }
