@@ -81,9 +81,13 @@ bool handle_cd(const std::vector<std::string>& args) {
 
     const std::string& path = args[1];
 
-    if (path.empty() || path[0] != '/') {
-        std::cerr << "cd: " << path << ": No such file or directory\n";
-        return false;
+    if (path == "~") {
+        const char* home = getenv("HOME");
+        if (!home) {
+            std::cerr << "cd: HOME not set\n";
+            return false;
+        }
+        path = home;
     }
 
     if (chdir(path.c_str()) != 0) {
