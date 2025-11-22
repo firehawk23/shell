@@ -11,7 +11,7 @@
 
 bool is_builtin(const std::string& cmd) {
     static const std::unordered_set<std::string> builtins =
-        {"echo", "exit", "type", "pwd"};
+        {"echo", "exit", "type", "pwd", "cd"};
     return builtins.count(cmd);
 }
 
@@ -71,6 +71,23 @@ std::vector<std::string> parse_command(const std::string& input) {
     while (iss >> token) tokens.push_back(std::move(token));
 
     return tokens;
+}
+
+bool handle_cd(const std::vector<std::string>& args){
+    const char* path = nullptr;
+    if(args == "~"){
+        path = getenv("HOME");
+        if (!path){
+            std::cerr<<"cd: HOME not set"<<std::endl;
+            continue;
+        }
+    }
+    else{
+        path= args.c_str();
+    }
+    if(chdir(path)!=0){
+        perror("cd");
+    }
 }
 
 void handle_type(const std::string& name) {
@@ -151,6 +168,9 @@ int main() {
             else{
                 perror("pwd");
             }
+        }
+        else if(cmd == "cd"){
+            if (args.size() > 1) handle_cd(args[1]);
         }
         else {
             if (!execute_external(args))
