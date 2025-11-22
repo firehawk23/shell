@@ -73,27 +73,21 @@ std::vector<std::string> parse_command(const std::string& input) {
     return tokens;
 }
 
-bool handle_cd(const std::vector<std::string>& args){
-    const char* path = nullptr;
-    if(args.size() == 1){
-        path = getenv("HOME");
-        if (!path){
-            std::cerr<<"cd: HOME not set"<<std::endl;
-            return false;
-        }
+bool handle_cd(const std::vector<std::string>& args) {
+    if (args.size() != 2) {
+        std::cerr << "cd: missing operand\n";
+        return false;
     }
-    else if(args[1] == "~"){
-        path = getenv("HOME");
-        if (!path){
-            std::cerr<<"cd: HOME not set"<<std::endl;
-            return false;
-        }
+
+    const std::string& path = args[1];
+
+    if (path.empty() || path[0] != '/') {
+        std::cerr << "cd: " << path << ": No such file or directory\n";
+        return false;
     }
-    else{
-        path= args[1].c_str();
-    }
-    if(chdir(path)!=0){
-        perror("cd: /non-existing-directory:");
+
+    if (chdir(path.c_str()) != 0) {
+        std::cerr << "cd: " << path << ": No such file or directory\n";
         return false;
     }
     return true;
