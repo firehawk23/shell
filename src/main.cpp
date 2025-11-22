@@ -11,7 +11,7 @@
 
 bool is_builtin(const std::string& cmd) {
     static const std::unordered_set<std::string> builtins =
-        {"echo", "exit", "type"};
+        {"echo", "exit", "type", "pwd"};
     return builtins.count(cmd);
 }
 
@@ -142,6 +142,15 @@ int main() {
         }
         else if (cmd == "type") {
             if (args.size() > 1) handle_type(args[1]);
+        }
+        else if (cmd == "pwd") {
+            char buffer[4096];
+            if(getcwd(buffer,sizeof(buffer))!= nullptr){
+                std::cout<<buffer<<std::endl;
+            }
+            else{
+                perror("pwd");
+            }
         }
         else {
             if (!execute_external(args))
