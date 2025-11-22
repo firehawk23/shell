@@ -79,7 +79,7 @@ bool handle_cd(const std::vector<std::string>& args) {
         return false;
     }
 
-    std::string& path = args[1];
+    std::string path = args[1];
 
     if (path == "~") {
         const char* home = getenv("HOME");
