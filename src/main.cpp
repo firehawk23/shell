@@ -93,7 +93,7 @@ bool handle_cd(const std::vector<std::string>& args){
         path= args[1].c_str();
     }
     if(chdir(path)!=0){
-        perror("cd");
+        perror("cd: /non-existing-directory:");
         return false;
     }
     return true;
