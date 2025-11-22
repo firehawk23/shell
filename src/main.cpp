@@ -79,14 +79,14 @@ bool handle_cd(const std::vector<std::string>& args){
         path = getenv("HOME");
         if (!path){
             std::cerr<<"cd: HOME not set"<<std::endl;
-            continue;
+            return false;
         }
     }
     else if(args[1] == "~"){
         path = getenv("HOME");
         if (!path){
             std::cerr<<"cd: HOME not set"<<std::endl;
-            continue;
+            return false;
         }
     }
     else{
@@ -94,7 +94,9 @@ bool handle_cd(const std::vector<std::string>& args){
     }
     if(chdir(path)!=0){
         perror("cd");
+        return false;
     }
+    return true;
 }
 
 void handle_type(const std::string& name) {
