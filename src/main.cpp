@@ -75,7 +75,14 @@ std::vector<std::string> parse_command(const std::string& input) {
 
 bool handle_cd(const std::vector<std::string>& args){
     const char* path = nullptr;
-    if(args == "~"){
+    if(args.size() == 1){
+        path = getenv("HOME");
+        if (!path){
+            std::cerr<<"cd: HOME not set"<<std::endl;
+            continue;
+        }
+    }
+    else if(args[1] == "~"){
         path = getenv("HOME");
         if (!path){
             std::cerr<<"cd: HOME not set"<<std::endl;
@@ -83,7 +90,7 @@ bool handle_cd(const std::vector<std::string>& args){
         }
     }
     else{
-        path= args.c_str();
+        path= args[1].c_str();
     }
     if(chdir(path)!=0){
         perror("cd");
@@ -170,7 +177,7 @@ int main() {
             }
         }
         else if(cmd == "cd"){
-            if (args.size() > 1) handle_cd(args[1]);
+            handle_cd(args);
         }
         else {
             if (!execute_external(args))
