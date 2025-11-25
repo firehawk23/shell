@@ -81,6 +81,17 @@ std::vector<std::string> parse_command(const std::string& input) {
             continue;
         }
 
+        if (!in_single && !in_double && c == '\\') {
+            if (i + 1 < input.size()) {
+                current += input[i + 1];
+                i++;
+                continue;
+            }
+
+            current += '\\';
+            continue;
+        }
+
         if (!in_single_quotes && !in_double_quotes && std::isspace(c)) {
             if (!current.empty()) {
                 tokens.push_back(current);
