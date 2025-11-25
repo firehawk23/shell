@@ -76,23 +76,44 @@ std::vector<std::string> parse_command(const std::string& input) {
             continue;
         }
 
+        if(in_single_quotes){
+            current += c;
+            continue;
+        }
+
         if (c == '"' && !in_single_quotes) {
             in_double_quotes = !in_double_quotes;
             continue;
         }
 
-        if (!in_single_quotes && !in_double_quotes && c == '\\') {
-            if (i + 1 < input.size()) {
-                current += input[i + 1];
-                i++;
+        if (in_double_quotes) {
+            if (c == '\\' && i + 1 < input.size()) {
+                char next = input[i + 1];
+
+                if (next == '"' || next == '\\') {
+                    current += next;
+                    i++;
+                } else {
+                    current += '\\';
+                }
                 continue;
             }
 
-            current += '\\';
+            current += c;
             continue;
         }
 
-        if (!in_single_quotes && !in_double_quotes && std::isspace(c)) {
+        if (c == '\\') {
+            if (i + 1 < input.size()) {
+                current += input[i + 1];
+                i++;
+            } else {
+                current += '\\';
+            }
+            continue;
+        }
+
+        if (std::isspace(c)) {
             if (!current.empty()) {
                 tokens.push_back(current);
                 current.clear();
