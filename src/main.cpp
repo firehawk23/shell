@@ -81,7 +81,7 @@ std::vector<std::string> parse_command(const std::string& input) {
             continue;
         }
 
-        if (!in_single && !in_double && c == '\\') {
+        if (!in_single_quotes && !in_double_quotes && c == '\\') {
             if (i + 1 < input.size()) {
                 current += input[i + 1];
                 i++;
