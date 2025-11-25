@@ -66,16 +66,22 @@ std::vector<std::string> parse_command(const std::string& input) {
     std::vector<std::string> tokens;
     std::string current;
     bool in_single_quotes = false;
+    bool in_double_quotes = false;
 
     for (size_t i = 0; i < input.size(); ++i) {
         char c = input[i];
 
-        if (c == '\'') {
+        if (c == '\'' && !in_double_quotes) {
             in_single_quotes = !in_single_quotes;
             continue;
         }
 
-        if (!in_single_quotes && std::isspace(c)) {
+        if (c == '"' && !in_single_quotes) {
+            in_double_quotes = !in_double_quotes;
+            continue;
+        }
+
+        if (!in_single_quotes && !in_double_quotes && std::isspace(c)) {
             if (!current.empty()) {
                 tokens.push_back(current);
                 current.clear();
