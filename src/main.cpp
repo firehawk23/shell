@@ -13,21 +13,34 @@
 
 struct Redirection{
     bool redirect_stdout = false;
+    bool redirect_stderr = false;
+    bool append_stdout = false;
+    bool append_stderr = false;
+
     std::string stdout_file;
+    std::string stderr_file;
 };
 
 Redirection parse_redirection(std::vector<std::string>& args){
     Redirection r;
     std::vector<std::string> cleaned;
 
-    for(size_t i=0;i<args.size();i++){
-        if(args[i] == ">" || args[i] == "1>"){
-            if(i+1>=args.size()){
-                continue;
+    for(size_t i=0;i<args.size();++i){
+        std::string tok = args[i];
+
+        if(tok=="2>" || tok == "2>>"){
+            if(i+1 < args.size()){
+                r.redirect_stderr = true;
+                r.append_stderr = (tok=="2>>");
+                r.stderr_file = args[i+1];
             }
-            r.redirect_stdout = true;
-            r.stdout_file = args[i+1];
-            i++;
+        }
+        if(tok == ">" || tok == "1>" || tok == ">>" || tok == "1>>"){
+            if(i+1<args.size()){          
+                r.redirect_stdout = true;
+                r.append_stdout = (tok == ">>" || tok == "1>>");
+                r.stdout_file = args[i+1];
+            }
         }
         else{
             cleaned.push_back(args[i]);
@@ -216,14 +229,19 @@ bool execute_external(const std::vector<std::string>& args, const Redirection& r
 
     if (pid == 0) {
         if(redirect.redirect_stdout){
-            int fd = open(redirect.stdout_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-            if(fd<0){
-                // perror("open");
-                // exit(1);
+            int flags = O_WRONLY | O_CREAT | (r.append_stdout? O_APPEND | O_TRUNC);
+            int fd = open(redirect.stdout_file.c_str(), flags, 0666);
+            if(fd>=0){
+                dup2(fd,STDOUT_FILENO);
+                close(fd);
             }
-            else{
-            dup2(fd,STDOUT_FILENO);
-            close(fd);
+        }
+        if(redirect.redirect_stderr){
+            int flags = O_WRONLY | O_CREAT | (r.append_stderr? O_APPEND | O_TRUNC);
+            int fd = open(redirect.stdout_file.c_str(), flags, 0666);
+            if(fd>=0){
+                dup2(fd,STDOUT_FILENO);
+                close(fd);
             }
         }
         std::vector<char*> argv(args.size() + 1);
