@@ -23,11 +23,11 @@ Redirection parse_redirection(std::vector<std::string>& args){
     for(size_t i=0;i<args.size();i++){
         if(args[i] == ">" || args[i] == "1>"){
             if(i+1>=args.size()){
-                std::cerr<<"syntax error: expected file after " << args[i] <<std::endl;
                 continue;
             }
             r.redirect_stdout = true;
             r.stdout_file = args[i+1];
+            i++;
         }
         else{
             cleaned.push_back(args[i]);
@@ -221,8 +221,10 @@ bool execute_external(const std::vector<std::string>& args, const Redirection& r
                 // perror("open");
                 // exit(1);
             }
+            else{
             dup2(fd,STDOUT_FILENO);
             close(fd);
+            }
         }
         std::vector<char*> argv(args.size() + 1);
         for (size_t i = 0; i < args.size(); ++i)
@@ -260,7 +262,7 @@ int main() {
         }
         else if (cmd == "echo") {
             if(redirect.redirect_stdout){
-                int fd = open(redirect.stdout_file.c_str(),O_CREAT|O_WRONLY|O_TRUNC,0644);
+                int fd = open(redirect.stdout_file.c_str(),O_CREAT|O_WRONLY|O_TRUNC,0666);
                 if(fd<0){
                     perror("open");
                     continue;
