@@ -9,6 +9,33 @@
 #include <algorithm>
 #include <unordered_set>
 
+struct Redirection{
+    bool redirect_stdout = false;
+    std::string stdout_file;
+}
+
+Redirection parse_redirection(std::vector<std::string>& args){
+    Redirection r;
+    std::vector<std::string> cleaned;
+
+    for(size_t i=0;i<args.size();i++){
+        if(args[i] == ">" || args[i] == "1>"){
+            if(i+1>args.size()){
+                std::cerr<<"syntax error: expected file after " << args[i] <<std::endl;
+                continue;
+            }
+            r.redirect_stdout = true;
+            r.stdout_file = args[i+1];
+        }
+        else{
+            cleaned.push_back(args[i]);
+        }
+    }
+
+    args = std::move(cleaned);
+    return r;
+}
+
 bool is_builtin(const std::string& cmd) {
     static const std::unordered_set<std::string> builtins =
         {"echo", "exit", "type", "pwd", "cd"};
@@ -174,7 +201,7 @@ void handle_echo(const std::vector<std::string>& args) {
     std::cout << "\n";
 }
 
-bool execute_external(const std::vector<std::string>& args) {
+bool execute_external(const std::vector<std::string>& args, const Redirection& redirect) {
     std::string exec_path = find_in_path(args[0]);
     if (exec_path.empty()) return false;
 
@@ -186,6 +213,15 @@ bool execute_external(const std::vector<std::string>& args) {
     }
 
     if (pid == 0) {
+        if(redirect.redirect_stdout){
+            int fd = open(redirect.stdout_file.c_str(), O_CREAT|O_WRONLY|O_TRUNC,0644);
+            if(fd<0){
+                perror("open");
+                exit(1);
+            }
+            dup2(fd,STDOUT_FILENO);
+            close(fd);
+        }
         std::vector<char*> argv(args.size() + 1);
         for (size_t i = 0; i < args.size(); ++i)
             argv[i] = const_cast<char*>(args[i].c_str());
@@ -213,13 +249,30 @@ int main() {
         auto args = parse_command(input);
         if (args.empty()) continue;
 
+        Redirection redirect = parse_redirection(args);
+
         const std::string& cmd = args[0];
 
         if (cmd == "exit") {
             return args.size() > 1 ? std::atoi(args[1].c_str()) : 0;
         }
         else if (cmd == "echo") {
+            if(redirect.redirect_stdout){
+                int fd = open(redirect.stdout_file.c_str(),O_CREAT|O_WRONLY|O_TRUNC,0644);
+                if(fd<0){
+                    perror("open");
+                    continue;
+                }
+                int saved = dup(STDOUT_FILENO);
+                dup2(fd,STDOUT_FILENO);
+                handle_echo(args);
+                dup2(saved,STDOUT_FILENO);
+                close(saved);
+                close(fd);
+            }
+            else{
             handle_echo(args);
+            }
         }
         else if (cmd == "type") {
             if (args.size() > 1) handle_type(args[1]);
