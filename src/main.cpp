@@ -25,7 +25,7 @@ Redirection parse_redirection(std::vector<std::string>& args){
     Redirection r;
     std::vector<std::string> cleaned;
 
-    for(size_t i=0;i<args.size();++i){
+    for(size_t i=0;i<args.size();i++){
         std::string tok = args[i];
 
         if(tok=="2>" || tok == "2>>"){
@@ -33,18 +33,21 @@ Redirection parse_redirection(std::vector<std::string>& args){
                 r.redirect_stderr = true;
                 r.append_stderr = (tok=="2>>");
                 r.stderr_file = args[i+1];
+                i++;
             }
+            continue;
         }
         if(tok == ">" || tok == "1>" || tok == ">>" || tok == "1>>"){
             if(i+1<args.size()){          
                 r.redirect_stdout = true;
                 r.append_stdout = (tok == ">>" || tok == "1>>");
                 r.stdout_file = args[i+1];
+                i++;
             }
+            continue;
         }
-        else{
-            cleaned.push_back(args[i]);
-        }
+        
+            cleaned.push_back(tok);
     }
 
     args = std::move(cleaned);
@@ -238,9 +241,9 @@ bool execute_external(const std::vector<std::string>& args, const Redirection& r
         }
         if(redirect.redirect_stderr){
             int flags = O_WRONLY | O_CREAT | (redirect.append_stderr? O_APPEND : O_TRUNC);
-            int fd = open(redirect.stdout_file.c_str(), flags, 0666);
+            int fd = open(redirect.stderr_file.c_str(), flags, 0666);
             if(fd>=0){
-                dup2(fd,STDOUT_FILENO);
+                dup2(fd,STDERR_FILENO);
                 close(fd);
             }
         }
@@ -280,7 +283,8 @@ int main() {
         }
         else if (cmd == "echo") {
             if(redirect.redirect_stdout){
-                int fd = open(redirect.stdout_file.c_str(),O_CREAT|O_WRONLY|O_TRUNC,0666);
+                int flags = O_WRONLY | O_CREAT | (redirect.append_stdout? O_APPEND : O_TRUNC);
+                int fd = open(redirect.stdout_file.c_str(),flags,0666);
                 if(fd<0){
                     perror("open");
                     continue;
