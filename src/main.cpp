@@ -8,11 +8,13 @@
 #include <sys/wait.h>
 #include <algorithm>
 #include <unordered_set>
+#include <fcntl.h>
+#include <sys/types.h> 
 
 struct Redirection{
     bool redirect_stdout = false;
     std::string stdout_file;
-}
+};
 
 Redirection parse_redirection(std::vector<std::string>& args){
     Redirection r;
@@ -20,7 +22,7 @@ Redirection parse_redirection(std::vector<std::string>& args){
 
     for(size_t i=0;i<args.size();i++){
         if(args[i] == ">" || args[i] == "1>"){
-            if(i+1>args.size()){
+            if(i+1>=args.size()){
                 std::cerr<<"syntax error: expected file after " << args[i] <<std::endl;
                 continue;
             }
@@ -290,7 +292,7 @@ int main() {
             handle_cd(args);
         }
         else {
-            if (!execute_external(args))
+            if (!execute_external(args,redirect))
                 std::cout << cmd << ": command not found\n";
         }
     }
