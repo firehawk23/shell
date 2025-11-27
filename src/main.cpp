@@ -216,10 +216,10 @@ bool execute_external(const std::vector<std::string>& args, const Redirection& r
 
     if (pid == 0) {
         if(redirect.redirect_stdout){
-            int fd = open(redirect.stdout_file.c_str(), O_CREAT|O_WRONLY|O_TRUNC,0644);
+            int fd = open(redirect.stdout_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
             if(fd<0){
-                perror("open");
-                exit(1);
+                // perror("open");
+                // exit(1);
             }
             dup2(fd,STDOUT_FILENO);
             close(fd);
