@@ -229,7 +229,7 @@ bool execute_external(const std::vector<std::string>& args, const Redirection& r
 
     if (pid == 0) {
         if(redirect.redirect_stdout){
-            int flags = O_WRONLY | O_CREAT | (r.append_stdout? O_APPEND : O_TRUNC);
+            int flags = O_WRONLY | O_CREAT | (redirect.append_stdout? O_APPEND : O_TRUNC);
             int fd = open(redirect.stdout_file.c_str(), flags, 0666);
             if(fd>=0){
                 dup2(fd,STDOUT_FILENO);
@@ -237,7 +237,7 @@ bool execute_external(const std::vector<std::string>& args, const Redirection& r
             }
         }
         if(redirect.redirect_stderr){
-            int flags = O_WRONLY | O_CREAT | (r.append_stderr? O_APPEND : O_TRUNC);
+            int flags = O_WRONLY | O_CREAT | (redirect.append_stderr? O_APPEND : O_TRUNC);
             int fd = open(redirect.stdout_file.c_str(), flags, 0666);
             if(fd>=0){
                 dup2(fd,STDOUT_FILENO);
