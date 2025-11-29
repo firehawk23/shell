@@ -131,7 +131,7 @@ bool is_builtin(const std::string& cmd) {
 }
 
 bool starts_with(const std::string& s, const std::string& prefix){
-    return s.rfind((prefix,0) == 0);
+    return s.rfind(prefix, 0) == 0;
 }
 
 char* builtin_generator(const char* text, int state){
@@ -430,6 +430,7 @@ int main() {
 
     std::string input;
     build_path_cache();
+    rl_attempted_completion_function = completion;
 
     while (true) {
         char* line = readline("$ ");
@@ -447,7 +448,6 @@ int main() {
         int saved_stdout = -1, saved_stderr = -1;
         apply_redirections(redirect, saved_stdout, saved_stderr);
         const std::string& cmd = args[0];
-        rl_attempted_completion_function = completion;
 
         if (cmd == "exit") {
             restore_redirections(saved_stdout, saved_stderr);
