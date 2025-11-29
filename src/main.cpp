@@ -54,6 +54,43 @@ Redirection parse_redirection(std::vector<std::string>& args){
     return r;
 }
 
+void apply_redirections(const Redirection& r, int &saved_stdout, int &saved_stderr) {
+    saved_stdout = -1;
+    saved_stderr = -1;
+
+    if (r.redirect_stdout) {
+        int flags = O_WRONLY | O_CREAT | (r.append_stdout ? O_APPEND : O_TRUNC);
+        int fd = open(r.stdout_file.c_str(), flags, 0666);
+        if (fd >= 0) {
+            saved_stdout = dup(STDOUT_FILENO);
+            dup2(fd, STDOUT_FILENO);
+            close(fd);
+        }
+    }
+
+    if (r.redirect_stderr) {
+        int flags = O_WRONLY | O_CREAT | (r.append_stderr ? O_APPEND : O_TRUNC);
+        int fd = open(r.stderr_file.c_str(), flags, 0666);
+        if (fd >= 0) {
+            saved_stderr = dup(STDERR_FILENO);
+            dup2(fd, STDERR_FILENO);
+            close(fd);
+        }
+    }
+}
+
+void restore_redirections(int saved_stdout, int saved_stderr) {
+    if (saved_stdout != -1) {
+        dup2(saved_stdout, STDOUT_FILENO);
+        close(saved_stdout);
+    }
+    if (saved_stderr != -1) {
+        dup2(saved_stderr, STDERR_FILENO);
+        close(saved_stderr);
+    }
+}
+
+
 bool is_builtin(const std::string& cmd) {
     static const std::unordered_set<std::string> builtins =
         {"echo", "exit", "type", "pwd", "cd"};
@@ -275,30 +312,16 @@ int main() {
         if (args.empty()) continue;
 
         Redirection redirect = parse_redirection(args);
-
+        int saved_stdout = -1, saved_stderr = -1;
+        apply_redirections(redirect, saved_stdout, saved_stderr);
         const std::string& cmd = args[0];
 
         if (cmd == "exit") {
+            restore_redirections(saved_stdout, saved_stderr);
             return args.size() > 1 ? std::atoi(args[1].c_str()) : 0;
         }
         else if (cmd == "echo") {
-            if(redirect.redirect_stdout){
-                int flags = O_WRONLY | O_CREAT | (redirect.append_stdout? O_APPEND : O_TRUNC);
-                int fd = open(redirect.stdout_file.c_str(),flags,0666);
-                if(fd<0){
-                    perror("open");
-                    continue;
-                }
-                int saved = dup(STDOUT_FILENO);
-                dup2(fd,STDOUT_FILENO);
-                handle_echo(args);
-                dup2(saved,STDOUT_FILENO);
-                close(saved);
-                close(fd);
-            }
-            else{
             handle_echo(args);
-            }
         }
         else if (cmd == "type") {
             if (args.size() > 1) handle_type(args[1]);
@@ -319,6 +342,7 @@ int main() {
             if (!execute_external(args,redirect))
                 std::cout << cmd << ": command not found\n";
         }
+        restore_redirections(saved_stdout, saved_stderr);
     }
 
     return 0;
