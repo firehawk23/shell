@@ -182,7 +182,7 @@ char* file_generator(const char* text, int state){
         }
         d = opendir(dir.c_str());
     }
-    if (!d) continue;
+    if (!d) return nullptr;
     
     struct dirent* ent;
     while ((ent= readdir(d)) != nullptr)
