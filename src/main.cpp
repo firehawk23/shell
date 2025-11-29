@@ -12,6 +12,7 @@
 #include <sys/types.h>
 #include <readline/readline.h>
 #include <readline/history.h>
+#include <dirent.h>
 
 struct Redirection{
     bool redirect_stdout = false;
@@ -129,7 +130,7 @@ bool is_builtin(const std::string& cmd) {
     return BUILTINS.count(cmd);
 }
 
-bool start_with(const std::string& s, const std::string& prefix){
+bool starts_with(const std::string& s, const std::string& prefix){
     return s.rfind((prefix,0) == 0);
 }
 
