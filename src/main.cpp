@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <unordered_set>
 #include <fcntl.h>
-#include <sys/types.h> 
+#include <sys/types.h>
+#include <readline/readline.h>
+#include <readline/history.h>
 
 struct Redirection{
     bool redirect_stdout = false;
@@ -90,11 +92,134 @@ void restore_redirections(int saved_stdout, int saved_stderr) {
     }
 }
 
+std::vector<std::string> PATH_EXECUTABLES;
+
+void build_path_cache(){
+    const char* path_env = getenv("PATH");
+    if(!path_env) return;
+
+    std::string path(path_env);
+    std::stringstream ss(path);
+    std::string dir;
+
+    while (std::getline(ss,dir,':'))
+    {
+        DIR* d = opendir(dir.c_str());
+        if (!d) continue;
+
+        struct dirent* ent;
+        while ((ent= readdir(d)) != nullptr)
+        {
+            if (ent->d_type == DT_REG || ent->d_type == DT_LNK) {
+                PATH_EXECUTABLES.push_back(ent->d_name);
+            }
+        }
+        closedir(d);
+    }
+    
+    std::sort(PATH_EXECUTABLES.begin(),PATH_EXECUTABLES.end());
+    PATH_EXECUTABLES.erase(std::unique(PATH_EXECUTABLES.begin(),PATH_EXECUTABLES.end()), PATH_EXECUTABLES.end());
+}
+
+static const std::unordered_set<std::string> BUILTINS = {
+    "echo", "exit", "type", "pwd", "cd"
+};
 
 bool is_builtin(const std::string& cmd) {
-    static const std::unordered_set<std::string> builtins =
-        {"echo", "exit", "type", "pwd", "cd"};
-    return builtins.count(cmd);
+    return BUILTINS.count(cmd);
+}
+
+bool start_with(const std::string& s, const std::string& prefix){
+    return s.rfind((prefix,0) == 0);
+}
+
+char* builtin_generator(const char* text, int state){
+    static auto it = BUILTINS.begin();
+    if(state==0) it = BUILTINS.begin();
+
+    while (it!= BUILTINS.end())
+    {
+        const std::string& name= *it;
+        ++it;
+
+        if(starts_with(name, text)){
+            return strdup(name.c_str());
+        }
+    }
+    return nullptr;
+}
+
+char* path_exec_generator(const char* text, int state){
+    static size_t idx = 0;
+    if(state == 0) idx = 0;
+
+    while (idx < PATH_EXECUTABLES.size())
+    {
+        std::string name = PATH_EXECUTABLES[idx++];
+        if(starts_with(name, text)){
+            return strdup(name.c_str());
+        }
+    }
+    return nullptr;
+}
+
+char* file_generator(const char* text, int state){
+    static DIR* d = nullptr;
+    static std::string dir;
+    static std::string prefix;
+
+    if(state == 0){
+        std::string t(text);
+        size_t slash_pos = t.rfind('/');
+        if(slash_pos == std::string::npos){
+            dir = ".";
+            prefix = t;
+        }
+        else{
+            dir = t.substr(0,slash_pos);
+            prefix = t.substr(slash_pos+1);
+        }
+        d = opendir(dir.c_str());
+    }
+    if (!d) continue;
+    
+    struct dirent* ent;
+    while ((ent= readdir(d)) != nullptr)
+    {
+        std::string n(ent->d_name);
+
+        if (!starts_with(n, prefix)) continue;
+
+        std::string full = (dir == ".") ? n : dir + "/" + n;
+        return strdup(full.c_str());
+    }
+    closedir(d);
+    d= nullptr;
+    return nullptr;
+}
+
+char** completion(const char* text, int start, int end){
+    rl_attempted_completion_over = 1;
+
+    if(start == 0){
+        return rl_completion_matches(text,
+            [](const char* t, int st) -> char*{
+                char* r = builtin_generator(t,st);
+                if(r) return r;
+                return path_exec_generator(t, st);
+            }
+        );
+    }
+    std::string line(rl_line_buffer);
+    std::stringstream ss(line);
+    std::string cmd;
+    ss >> cmd;
+
+    if (cmd == "cd") {
+        return rl_completion_matches(text, file_generator);
+    }
+
+    return rl_completion_matches(text, file_generator);
 }
 
 bool is_executable_file(const std::string& path) {
@@ -303,10 +428,16 @@ int main() {
     std::cerr << std::unitbuf;
 
     std::string input;
+    build_path_cache();
 
     while (true) {
-        std::cout << "$ ";
-        if (!std::getline(std::cin, input)) break;
+        char* line = readline("$ ");
+        if (!line) break;
+
+        if (*line) add_history(line);
+
+        std::string input(line);
+        free(line);
 
         auto args = parse_command(input);
         if (args.empty()) continue;
@@ -315,6 +446,7 @@ int main() {
         int saved_stdout = -1, saved_stderr = -1;
         apply_redirections(redirect, saved_stdout, saved_stderr);
         const std::string& cmd = args[0];
+        rl_attempted_completion_function = completion;
 
         if (cmd == "exit") {
             restore_redirections(saved_stdout, saved_stderr);
