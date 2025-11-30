@@ -13,6 +13,7 @@
 #include <readline/readline.h>
 #include <readline/history.h>
 #include <dirent.h>
+#include <iomanip>
 
 struct Redirection{
     bool redirect_stdout = false;
@@ -431,6 +432,27 @@ void handle_echo(const std::vector<std::string>& args) {
     std::cout << "\n";
 }
 
+void handle_history(const std::vector<std::string>& args) {
+    HIST_ENTRY **hist = history_list();
+    if (!hist) return;
+    
+    int total = history_length;
+    int start = 0;
+    
+    if (args.size() > 1) {
+        int n = std::atoi(args[1].c_str());
+        if (n > 0 && n < total) {
+            start = total - n;
+        }
+    }
+    
+    for (int i = start; i < total; i++) {
+        if (hist[i]) {
+            std::cout << std::setw(5) << (i + history_base) << "  " << hist[i]->line << "\n";
+        }
+    }
+}
+
 void execute_builtin_in_child(const std::vector<std::string>& args) {
     const std::string& cmd = args[0];
     
@@ -447,8 +469,9 @@ void execute_builtin_in_child(const std::vector<std::string>& args) {
         }
     } else if (cmd == "cd") {
         handle_cd(args);
+    } else if (cmd == "history") {
+        handle_history(args);
     } else if (cmd == "exit") {
-
     }
     std::cout.flush();
 }
@@ -595,6 +618,8 @@ int main() {
     std::cout << std::unitbuf;
     std::cerr << std::unitbuf;
 
+    using_history();
+    
     build_path_cache();
     rl_attempted_completion_function = completion;
 
@@ -602,10 +627,15 @@ int main() {
         char* line = readline("$ ");
         if (!line) break;
 
-        if (*line) add_history(line);
-
         std::string input(line);
+        
+        if (!input.empty()) {
+            add_history(line);
+        }
+        
         free(line);
+
+        if (input.empty()) continue;
 
         std::vector<std::string> pipeline_cmds = split_by_pipe(input);
         
@@ -645,6 +675,9 @@ int main() {
         }
         else if(cmd == "cd"){
             handle_cd(args);
+        }
+        else if(cmd == "history"){
+            handle_history(args);
         }
         else {
             if (!execute_external(args,redirect))
