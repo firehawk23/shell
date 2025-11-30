@@ -14,6 +14,11 @@
 #include <readline/history.h>
 #include <dirent.h>
 #include <iomanip>
+#include <fstream>
+
+static int last_appended_index = 0;
+static int initial_history_length = 0;
+static std::string histfile_path;
 
 struct Redirection{
     bool redirect_stdout = false;
@@ -433,6 +438,55 @@ void handle_echo(const std::vector<std::string>& args) {
 }
 
 void handle_history(const std::vector<std::string>& args) {
+    if (args.size() >= 3) {
+        std::string flag = args[1];
+        std::string filepath = args[2];
+        
+        if (flag == "-r") {
+            std::ifstream file(filepath);
+            if (file.is_open()) {
+                std::string line;
+                while (std::getline(file, line)) {
+                    if (!line.empty()) {
+                        add_history(line.c_str());
+                    }
+                }
+                file.close();
+            }
+            return;
+        }
+        else if (flag == "-w") {
+            std::ofstream file(filepath, std::ios::trunc);
+            if (file.is_open()) {
+                HIST_ENTRY **hist = history_list();
+                if (hist) {
+                    for (int i = 0; hist[i]; i++) {
+                        file << hist[i]->line << "\n";
+                    }
+                }
+                file.close();
+            }
+            last_appended_index = history_length;
+            return;
+        }
+        else if (flag == "-a") {
+            std::ofstream file(filepath, std::ios::app);
+            if (file.is_open()) {
+                HIST_ENTRY **hist = history_list();
+                if (hist) {
+                    for (int i = last_appended_index; i < history_length; i++) {
+                        if (hist[i]) {
+                            file << hist[i]->line << "\n";
+                        }
+                    }
+                }
+                file.close();
+            }
+            last_appended_index = history_length;
+            return;
+        }
+    }
+    
     HIST_ENTRY **hist = history_list();
     if (!hist) return;
     
@@ -440,9 +494,12 @@ void handle_history(const std::vector<std::string>& args) {
     int start = 0;
     
     if (args.size() > 1) {
-        int n = std::atoi(args[1].c_str());
-        if (n > 0 && n < total) {
-            start = total - n;
+        std::string arg = args[1];
+        if (!arg.empty() && arg[0] != '-') {
+            int n = std::atoi(arg.c_str());
+            if (n > 0 && n < total) {
+                start = total - n;
+            }
         }
     }
     
@@ -450,6 +507,44 @@ void handle_history(const std::vector<std::string>& args) {
         if (hist[i]) {
             std::cout << std::setw(5) << (i + history_base) << "  " << hist[i]->line << "\n";
         }
+    }
+}
+
+void load_history_from_histfile() {
+    const char* histfile = getenv("HISTFILE");
+    if (!histfile || strlen(histfile) == 0) return;
+    
+    histfile_path = histfile;
+    
+    std::ifstream file(histfile_path);
+    if (file.is_open()) {
+        std::string line;
+        while (std::getline(file, line)) {
+            if (!line.empty()) {
+                add_history(line.c_str());
+            }
+        }
+        file.close();
+    }
+    
+    initial_history_length = history_length;
+    last_appended_index = history_length;
+}
+
+void save_history_to_histfile() {
+    if (histfile_path.empty()) return;
+    
+    std::ofstream file(histfile_path, std::ios::app);
+    if (file.is_open()) {
+        HIST_ENTRY **hist = history_list();
+        if (hist) {
+            for (int i = initial_history_length; i < history_length; i++) {
+                if (hist[i]) {
+                    file << hist[i]->line << "\n";
+                }
+            }
+        }
+        file.close();
     }
 }
 
@@ -619,6 +714,7 @@ int main() {
     std::cerr << std::unitbuf;
 
     using_history();
+    load_history_from_histfile();
     
     build_path_cache();
     rl_attempted_completion_function = completion;
@@ -656,6 +752,7 @@ int main() {
 
         if (cmd == "exit") {
             restore_redirections(saved_stdout, saved_stderr);
+            save_history_to_histfile();
             return args.size() > 1 ? std::atoi(args[1].c_str()) : 0;
         }
         else if (cmd == "echo") {
@@ -686,5 +783,6 @@ int main() {
         restore_redirections(saved_stdout, saved_stderr);
     }
 
+    save_history_to_histfile();
     return 0;
 }
