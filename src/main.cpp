@@ -50,7 +50,7 @@ Redirection parse_redirection(std::vector<std::string>& args){
             continue;
         }
         
-            cleaned.push_back(tok);
+        cleaned.push_back(tok);
     }
 
     args = std::move(cleaned);
@@ -338,6 +338,55 @@ std::vector<std::string> parse_command(const std::string& input) {
     return tokens;
 }
 
+std::vector<std::string> split_by_pipe(const std::string& input) {
+    std::vector<std::string> commands;
+    std::string current;
+    bool in_single_quotes = false;
+    bool in_double_quotes = false;
+    
+    for (size_t i = 0; i < input.size(); ++i) {
+        char c = input[i];
+        
+        if (c == '\'' && !in_double_quotes) {
+            in_single_quotes = !in_single_quotes;
+            current += c;
+            continue;
+        }
+        
+        if (c == '"' && !in_single_quotes) {
+            in_double_quotes = !in_double_quotes;
+            current += c;
+            continue;
+        }
+        
+        if (c == '\\' && !in_single_quotes) {
+            current += c;
+            if (i + 1 < input.size()) {
+                current += input[++i];
+            }
+            continue;
+        }
+        
+        if (c == '|' && !in_single_quotes && !in_double_quotes) {
+            commands.push_back(current);
+            current.clear();
+            continue;
+        }
+        
+        current += c;
+    }
+    
+    commands.push_back(current);
+    return commands;
+}
+
+std::string trim(const std::string& s) {
+    size_t start = s.find_first_not_of(" \t");
+    if (start == std::string::npos) return "";
+    size_t end = s.find_last_not_of(" \t");
+    return s.substr(start, end - start + 1);
+}
+
 bool handle_cd(const std::vector<std::string>& args) {
     if (args.size() != 2) {
         std::cerr << "cd: missing operand\n";
@@ -380,6 +429,124 @@ void handle_echo(const std::vector<std::string>& args) {
         std::cout << args[i];
     }
     std::cout << "\n";
+}
+
+void execute_builtin_in_child(const std::vector<std::string>& args) {
+    const std::string& cmd = args[0];
+    
+    if (cmd == "echo") {
+        handle_echo(args);
+    } else if (cmd == "type") {
+        if (args.size() > 1) handle_type(args[1]);
+    } else if (cmd == "pwd") {
+        char buffer[4096];
+        if (getcwd(buffer, sizeof(buffer)) != nullptr) {
+            std::cout << buffer << std::endl;
+        } else {
+            perror("pwd");
+        }
+    } else if (cmd == "cd") {
+        handle_cd(args);
+    } else if (cmd == "exit") {
+
+    }
+    std::cout.flush();
+}
+
+void execute_pipeline(const std::vector<std::string>& pipeline_cmds) {
+    int num_cmds = pipeline_cmds.size();
+    
+    std::vector<int> pipe_fds(2 * (num_cmds - 1));
+    for (int i = 0; i < num_cmds - 1; i++) {
+        if (pipe(&pipe_fds[2 * i]) < 0) {
+            perror("pipe");
+            return;
+        }
+    }
+    
+    std::vector<pid_t> pids;
+    
+    for (int i = 0; i < num_cmds; i++) {
+        std::string cmd_str = trim(pipeline_cmds[i]);
+        auto args = parse_command(cmd_str);
+        if (args.empty()) continue;
+        
+        Redirection redirect = parse_redirection(args);
+        if (args.empty()) continue;
+        
+        const std::string& cmd = args[0];
+        
+        pid_t pid = fork();
+        if (pid < 0) {
+            perror("fork");
+            for (size_t j = 0; j < pipe_fds.size(); j++) {
+                close(pipe_fds[j]);
+            }
+            return;
+        }
+        
+        if (pid == 0) {            
+            if (i > 0) {
+                dup2(pipe_fds[2 * (i - 1)], STDIN_FILENO);
+            }
+            
+            if (i < num_cmds - 1) {
+                dup2(pipe_fds[2 * i + 1], STDOUT_FILENO);
+            }
+            
+            for (size_t j = 0; j < pipe_fds.size(); j++) {
+                close(pipe_fds[j]);
+            }
+            
+            if (redirect.redirect_stdout) {
+                int flags = O_WRONLY | O_CREAT | (redirect.append_stdout ? O_APPEND : O_TRUNC);
+                int fd = open(redirect.stdout_file.c_str(), flags, 0666);
+                if (fd >= 0) {
+                    dup2(fd, STDOUT_FILENO);
+                    close(fd);
+                }
+            }
+            if (redirect.redirect_stderr) {
+                int flags = O_WRONLY | O_CREAT | (redirect.append_stderr ? O_APPEND : O_TRUNC);
+                int fd = open(redirect.stderr_file.c_str(), flags, 0666);
+                if (fd >= 0) {
+                    dup2(fd, STDERR_FILENO);
+                    close(fd);
+                }
+            }
+            
+            if (is_builtin(cmd)) {
+                execute_builtin_in_child(args);
+                exit(0);
+            } else {
+                std::string exec_path = find_in_path(cmd);
+                if (exec_path.empty()) {
+                    std::cerr << cmd << ": command not found\n";
+                    exit(127);
+                }
+                
+                std::vector<char*> argv(args.size() + 1);
+                for (size_t j = 0; j < args.size(); j++) {
+                    argv[j] = const_cast<char*>(args[j].c_str());
+                }
+                argv.back() = nullptr;
+                
+                execv(exec_path.c_str(), argv.data());
+                perror("execv");
+                exit(127);
+            }
+        }
+        
+        pids.push_back(pid);
+    }
+    
+    for (size_t i = 0; i < pipe_fds.size(); i++) {
+        close(pipe_fds[i]);
+    }
+    
+    for (pid_t p : pids) {
+        waitpid(p, nullptr, 0);
+    }
 }
 
 bool execute_external(const std::vector<std::string>& args, const Redirection& redirect) {
@@ -428,7 +595,6 @@ int main() {
     std::cout << std::unitbuf;
     std::cerr << std::unitbuf;
 
-    std::string input;
     build_path_cache();
     rl_attempted_completion_function = completion;
 
@@ -441,10 +607,19 @@ int main() {
         std::string input(line);
         free(line);
 
+        std::vector<std::string> pipeline_cmds = split_by_pipe(input);
+        
+        if (pipeline_cmds.size() > 1) {
+            execute_pipeline(pipeline_cmds);
+            continue;
+        }
+
         auto args = parse_command(input);
         if (args.empty()) continue;
 
         Redirection redirect = parse_redirection(args);
+        if (args.empty()) continue;
+        
         int saved_stdout = -1, saved_stderr = -1;
         apply_redirections(redirect, saved_stdout, saved_stderr);
         const std::string& cmd = args[0];
