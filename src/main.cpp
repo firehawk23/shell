@@ -123,7 +123,7 @@ void build_path_cache(){
 }
 
 static const std::unordered_set<std::string> BUILTINS = {
-    "echo", "exit", "type", "pwd", "cd"
+    "echo", "exit", "type", "pwd", "cd", "history"
 };
 
 bool is_builtin(const std::string& cmd) {
